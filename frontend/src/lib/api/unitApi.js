@@ -11,6 +11,13 @@ export function createUnitApi(data) {
   });
 }
 
+export function updateUnitApi(id, data) {
+  return apiFetch(`/units/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
 export function deleteUnitApi(id) {
   return apiFetch(`/units/${id}`, {
     method: 'DELETE',

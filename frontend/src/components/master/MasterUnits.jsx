@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import SilinkLayout from '../SilinkLayout';
-import { getUnitsApi, createUnitApi, deleteUnitApi } from '../../lib/api/unitApi';
+import { getUnitsApi, createUnitApi, updateUnitApi, deleteUnitApi } from '../../lib/api/unitApi';
 import { sortUnitsHierarchically } from '../../lib/format';
-import UnitLabel, { UnitLevelBadge } from '../common/UnitLabel';
+import { useUnitCollapse } from '../../lib/useUnitCollapse';
+import UnitLabel, { UnitLevelBadge, unitRowClass } from '../common/UnitLabel';
 import { useToast } from '../../lib/alert';
 
 export default function MasterUnits({ user, onLogout }) {
@@ -14,6 +15,7 @@ export default function MasterUnits({ user, onLogout }) {
   const [parentId, setParentId] = useState('');
   const [location, setLocation] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editForm, setEditForm] = useState(null); // unit yang sedang diedit
 
   const isMaster = user?.role === 'master';
 
@@ -31,6 +33,7 @@ export default function MasterUnits({ user, onLogout }) {
   }, [loadUnits]);
 
   const hierarchicalUnits = useMemo(() => sortUnitsHierarchically(units), [units]);
+  const unitCollapse = useUnitCollapse(hierarchicalUnits);
 
   const parentCandidates = useMemo(() => {
     if (level === 'pelaksana') return units.filter((u) => u.level === 'induk');
@@ -64,6 +67,49 @@ export default function MasterUnits({ user, onLogout }) {
       loadUnits();
     } catch (err) {
       showToast(err.message || 'Gagal menambahkan unit.', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openEdit(unit) {
+    setEditForm({
+      id: unit.id,
+      title: unit.name,
+      name: unit.name,
+      code: unit.code,
+      level: unit.level,
+      parentId: unit.parentId || '',
+      location: unit.location || '',
+      originalParentId: unit.parentId || '',
+      hasChildren: units.some((u) => u.parentId === unit.id),
+    });
+  }
+
+  const editParents = editForm
+    ? units.filter(
+        (u) =>
+          u.id !== editForm.id &&
+          (u.level === (editForm.level === 'pelaksana' ? 'induk' : 'pelaksana') || u.id === editForm.parentId)
+      )
+    : [];
+
+  async function handleEdit(e) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateUnitApi(editForm.id, {
+        name: editForm.name.trim(),
+        code: editForm.code.trim().toUpperCase(),
+        level: editForm.level,
+        parentId: editForm.level === 'induk' ? null : editForm.parentId || null,
+        location: editForm.location.trim(),
+      });
+      showToast(`Unit ${editForm.name.trim()} berhasil diperbarui.`);
+      setEditForm(null);
+      loadUnits();
+    } catch (err) {
+      showToast(err.message || 'Gagal memperbarui unit.', 'err');
     } finally {
       setSaving(false);
     }
@@ -214,10 +260,10 @@ export default function MasterUnits({ user, onLogout }) {
                     </td>
                   </tr>
                 ) : (
-                  hierarchicalUnits.map((unit) => (
-                    <tr key={unit.id} className="hover:bg-zinc-50/70">
+                  hierarchicalUnits.filter((u) => unitCollapse.isVisible(u.id)).map((unit) => (
+                    <tr key={unit.id} className={unitRowClass(unit.level)}>
                       <td className="px-4 py-3 font-semibold text-zinc-900">
-                        <UnitLabel unit={unit} showMeta={false} />
+                        <UnitLabel unit={unit} showMeta={false} collapse={unitCollapse.propsFor(unit.id)} />
                       </td>
                       <td className="px-4 py-3">
                         <UnitLevelBadge level={unit.level} />
@@ -228,7 +274,14 @@ export default function MasterUnits({ user, onLogout }) {
                         {unit.memberCount || 0} akun
                       </td>
                       {isMaster && (
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(unit)}
+                            className="px-2.5 py-1 border border-zinc-200 hover:border-[#0F766E] hover:text-[#0F766E] rounded font-mono text-[10px] uppercase cursor-pointer"
+                          >
+                            Edit
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(unit.id)}
@@ -246,6 +299,94 @@ export default function MasterUnits({ user, onLogout }) {
           </div>
         </div>
       </div>
+
+      {editForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setEditForm(null)} />
+          <form
+            onSubmit={handleEdit}
+            className="relative bg-white border border-zinc-200 rounded-lg w-full max-w-md max-h-full overflow-y-auto z-10 p-5 space-y-3.5"
+          >
+            <div className="border-b border-zinc-200 pb-3">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-zinc-500">EDIT UNIT</div>
+              <h3 className="text-sm font-bold text-zinc-900">{editForm.title}</h3>
+            </div>
+            <label className="block text-xs font-semibold text-zinc-700">
+              Tingkatan Unit
+              <select
+                value={editForm.level}
+                disabled={editForm.hasChildren}
+                onChange={(e) => setEditForm({ ...editForm, level: e.target.value, parentId: '' })}
+                className="mt-1 w-full px-3 py-2 text-xs font-normal bg-zinc-50 border border-zinc-200 rounded focus:border-[#0F766E] focus:outline-none disabled:opacity-60"
+              >
+                <option value="induk">Unit Induk (UID / UIW)</option>
+                <option value="pelaksana">Unit Pelaksana (UP3)</option>
+                <option value="layanan">Unit Layanan (ULP)</option>
+              </select>
+              {editForm.hasChildren && (
+                <span className="block mt-1 text-[11px] font-normal text-zinc-500">
+                  Tidak bisa diubah karena unit ini masih memiliki unit di bawahnya.
+                </span>
+              )}
+            </label>
+            {editForm.level !== 'induk' && (
+              <label className="block text-xs font-semibold text-zinc-700">
+                Induk Langsung ({editForm.level === 'pelaksana' ? 'Unit Induk' : 'Unit Pelaksana'})
+                <select
+                  value={editForm.parentId}
+                  onChange={(e) => setEditForm({ ...editForm, parentId: e.target.value })}
+                  className="mt-1 w-full px-3 py-2 text-xs font-normal bg-zinc-50 border border-zinc-200 rounded focus:border-[#0F766E] focus:outline-none"
+                >
+                  <option value="">-- Tanpa induk --</option>
+                  {editParents.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </select>
+                {editForm.parentId !== editForm.originalParentId && (
+                  <span className="block mt-1 text-[11px] font-normal text-zinc-500">
+                    Hak upload dan verifikasi unit atasan akan mengikuti susunan baru.
+                  </span>
+                )}
+              </label>
+            )}
+            {[
+              ['Nama Unit', 'name', 150],
+              ['Kode Unit', 'code', 20],
+              ['Wilayah / Lokasi', 'location', 150],
+            ].map(([label, key, max]) => (
+              <label key={key} className="block text-xs font-semibold text-zinc-700">
+                {label} <span className="text-crimson">*</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={max}
+                  value={editForm[key]}
+                  onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })}
+                  className={`mt-1 w-full px-3 py-2 text-xs font-normal bg-zinc-50 border border-zinc-200 rounded focus:border-[#0F766E] focus:outline-none ${key === 'code' ? 'font-mono uppercase' : ''}`}
+                />
+              </label>
+            ))}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditForm(null)}
+                className="px-4 py-2 text-xs border border-zinc-200 rounded cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 bg-[#0F766E] hover:bg-[#0D2B27] disabled:opacity-60 text-white rounded text-xs font-semibold cursor-pointer"
+              >
+                {saving ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </SilinkLayout>
   );
 }

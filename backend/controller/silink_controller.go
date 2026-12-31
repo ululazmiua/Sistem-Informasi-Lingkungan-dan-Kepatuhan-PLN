@@ -153,7 +153,7 @@ func (c *SilinkController) GetTPSChecklist(ctx *fiber.Ctx) error {
 	unitID := ctx.Query("unitId")
 	year, _ := strconv.Atoi(ctx.Query("year", "2026"))
 	semester, _ := strconv.Atoi(ctx.Query("semester", "1"))
-	res, err := c.Service.GetTPSChecklist(ctx.Context(), unitID, year, semester)
+	res, err := c.Service.GetTPSChecklist(ctx.Context(), middleware.GetCurrentUser(ctx), unitID, year, semester)
 	if err != nil {
 		return err
 	}

@@ -39,6 +39,7 @@ func SetupRoutes(app *fiber.App, c RouterControllers) {
 	// Units
 	protected.Get("/units", c.Unit.FindAll)
 	protected.Post("/units", middleware.RequireRoles("master"), c.Unit.Create)
+	protected.Patch("/units/:id", middleware.RequireRoles("master"), c.Unit.Update)
 	protected.Delete("/units/:id", middleware.RequireRoles("master"), c.Unit.Delete)
 
 	// Users (Employees) - Master only

@@ -109,6 +109,29 @@ func (s *UserServiceImpl) Update(ctx context.Context, id string, req request.Use
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		u.Name = strings.TrimSpace(*req.Name)
 	}
+	if req.Username != nil {
+		username := strings.ToLower(strings.TrimSpace(*req.Username))
+		if username == "" {
+			return response.UserResponse{}, exception.NewBadRequestError("Username wajib diisi")
+		}
+		if strings.ContainsAny(username, " \t\n") {
+			return response.UserResponse{}, exception.NewBadRequestError("Username tidak boleh mengandung spasi")
+		}
+		if len([]rune(username)) > 120 {
+			return response.UserResponse{}, exception.NewBadRequestError("Username maksimal 120 karakter")
+		}
+		if !strings.EqualFold(username, u.Username) {
+			other, err := s.UserRepo.FindByUsername(ctx, s.DB, username)
+			if err == nil && other.User.ID != u.ID {
+				return response.UserResponse{}, exception.NewEmailAlreadyExistError("Username sudah terdaftar")
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return response.UserResponse{}, err
+			}
+			u.Username = username
+			u.Name = username
+		}
+	}
 	if req.Role != nil {
 		if *req.Role != "verifikator" && *req.Role != "staf" {
 			return response.UserResponse{}, exception.NewBadRequestError("Peran tidak valid")

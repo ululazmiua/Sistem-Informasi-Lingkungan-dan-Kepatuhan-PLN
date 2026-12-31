@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { Download, ArrowRight } from 'lucide-react';
 import SilinkLayout from '../SilinkLayout';
 import AnalyticsCharts from '../common/AnalyticsCharts';
+import { ChecklistSection, MatrixSection, NeracaSection } from './DashboardSections';
 import { getUnitsApi } from '../../lib/api/unitApi';
 import { getComplianceMatrixApi } from '../../lib/api/silinkApi';
 import { getTasksApi } from '../../lib/api/taskApi';
 import { getSubmissionsApi } from '../../lib/api/submissionApi';
 import { getYearOptions, isUnitAssigned, sortUnitsHierarchically } from '../../lib/format';
-import UnitLabel, { UnitLevelBadge } from '../common/UnitLabel';
+import { useUnitCollapse } from '../../lib/useUnitCollapse';
+import UnitLabel, { UnitLevelBadge, unitRowClass } from '../common/UnitLabel';
 import { exportRowsToExcel } from '../../lib/exportExcel';
 import { useToast } from '../../lib/alert';
 
@@ -19,6 +21,16 @@ const CATEGORIES = [
   { key: 'sampah_b3', label: 'Sampah B3 & Non B3', path: '/laporan/sampah-b3' },
   { key: 'audit_energi', label: 'Audit Energi', path: '/laporan/audit-energi' },
   { key: 'checklist_tps', label: 'Checklist TPS LB3', path: '/laporan/checklist-tps' },
+];
+
+// Dashboard setiap menu yang ditampilkan ulang di sini, urut sesuai menu samping
+const MENU_SECTIONS = [
+  { category: 'dokumen_lingkungan', title: 'Dashboard Dokumen Lingkungan', Section: MatrixSection },
+  { category: 'rkl_rpl', title: 'Dashboard Laporan RKL-RPL', Section: MatrixSection, frequencyLabel: 'Durasi' },
+  { category: 'neraca_limbah', title: 'Dashboard Neraca Limbah B3', Section: NeracaSection },
+  { category: 'sampah_b3', title: 'Dashboard Laporan Sampah B3 dan Non B3', Section: MatrixSection, frequencyLabel: 'Frekuensi' },
+  { category: 'audit_energi', title: 'Dashboard Laporan Audit Energi', Section: MatrixSection, frequencyLabel: 'Frekuensi' },
+  { category: 'checklist_tps', title: 'Dashboard Checklist Gudang TPS LB3', Section: ChecklistSection },
 ];
 
 // Laporan Kepatuhan Lainnya: satu kewajiban = satu jenis laporan untuk satu unit tujuan
@@ -56,6 +68,10 @@ export default function SilinkDashboard({ user, onLogout }) {
   const [units, setUnits] = useState([]);
   const [assignedUnits, setAssignedUnits] = useState([]); // unit dengan minimal satu tugas laporan
   const [statsByCategory, setStatsByCategory] = useState([]);
+  const [matrixData, setMatrixData] = useState({ year: null, rows: {} }); // matriks per kategori untuk dashboard tiap menu
+
+  const monitoredUnits = sortUnitsHierarchically(assignedUnits);
+  const unitCollapse = useUnitCollapse(monitoredUnits, units);
 
   const loadData = useCallback(async () => {
     try {
@@ -66,6 +82,7 @@ export default function SilinkDashboard({ user, onLogout }) {
         ...CATEGORIES.map((c) => getComplianceMatrixApi(c.key, year)),
       ]);
       setUnits(unitsData || []);
+      setMatrixData({ year, rows: Object.fromEntries(CATEGORIES.map((c, i) => [c.key, matrices[i] || []])) });
       setAssignedUnits(
         (unitsData || []).filter(
           (u) =>
@@ -263,6 +280,21 @@ export default function SilinkDashboard({ user, onLogout }) {
           </div>
         </div>
 
+        {/* Dashboard tiap menu, lengkap dengan filter dan pencariannya */}
+        {matrixData.year !== null &&
+          MENU_SECTIONS.map(({ category, title, Section, frequencyLabel }) => (
+            <Section
+              key={category}
+              title={title}
+              path={CATEGORIES.find((c) => c.key === category).path}
+              category={category}
+              frequencyLabel={frequencyLabel}
+              user={user}
+              dashboardYear={year}
+              shared={{ year: matrixData.year, rows: matrixData.rows[category] || [] }}
+            />
+          ))}
+
         {/* Hierarchical Unit Overview */}
         <div className="bg-white border border-zinc-200 rounded-lg overflow-x-auto">
           <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50">
@@ -278,10 +310,10 @@ export default function SilinkDashboard({ user, onLogout }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200">
-              {sortUnitsHierarchically(assignedUnits).map((u) => (
-                <tr key={u.id} className="hover:bg-zinc-50/70">
+              {monitoredUnits.filter((u) => unitCollapse.isVisible(u.id)).map((u) => (
+                <tr key={u.id} className={unitRowClass(u.level)}>
                   <td className="px-4 py-2.5 font-semibold text-zinc-900">
-                    <UnitLabel unit={u} showMeta={false} />
+                    <UnitLabel unit={u} showMeta={false} collapse={unitCollapse.propsFor(u.id)} />
                   </td>
                   <td className="px-4 py-2.5"><UnitLevelBadge level={u.level} /></td>
                   <td className="px-4 py-2.5 font-mono text-zinc-700">{u.code}</td>

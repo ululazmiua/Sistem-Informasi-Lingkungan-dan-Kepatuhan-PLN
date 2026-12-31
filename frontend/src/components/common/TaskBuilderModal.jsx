@@ -72,12 +72,7 @@ export default function TaskBuilderModal({ open, units = [], onClose, onCreated 
       setMonthlyDates(defaultMonthlyDates(now.getFullYear()));
       setAllUnits(true);
       setSelectedUnits(units.map((u) => u.id));
-      // Expand top-level induk by default so hierarchy is visible
-      const exp = {};
-      units.forEach((u) => {
-        if (u.level === 'induk') exp[u.id] = false;
-      });
-      setExpandedUnits(exp);
+      setExpandedUnits({});
       setFields([
         { id: 'f_1', label: 'Keterangan Singkat', type: 'textarea', unit: '', optionsText: '', required: false },
         { id: 'f_2', label: 'Dokumen Laporan', type: 'file', unit: '', optionsText: '', required: true },
@@ -127,12 +122,15 @@ export default function TaskBuilderModal({ open, units = [], onClose, onCreated 
     if (nodes.length === 0) return null;
     return nodes.map((u) => {
       const children = childrenMap.get(u.id) || [];
-      const isExpanded = Boolean(expandedUnits[u.id]);
+      // Unit yang dicentang terbuka otomatis, tetapi tetap bisa ditutup
+      const isExpanded = expandedUnits[u.id] ?? (!allUnits && selectedUnits.includes(u.id));
       const isChecked = allUnits || selectedUnits.includes(u.id);
       return (
         <div key={u.id} className="space-y-1">
           <div
-            className="flex items-center justify-between gap-2 bg-white border border-zinc-200 rounded px-2.5 py-1.5"
+            className={`flex items-center justify-between gap-2 border border-zinc-200 rounded px-2.5 py-1.5 ${
+              u.level === 'pelaksana' ? 'bg-zinc-200/60' : 'bg-white'
+            }`}
             style={{ marginLeft: `${depth * 20}px` }}
           >
             <label className="flex items-center gap-2 text-xs cursor-pointer flex-1 min-w-0">
@@ -151,7 +149,7 @@ export default function TaskBuilderModal({ open, units = [], onClose, onCreated 
             {children.length > 0 && (
               <button
                 type="button"
-                onClick={() => setExpandedUnits((prev) => ({ ...prev, [u.id]: !prev[u.id] }))}
+                onClick={() => setExpandedUnits((prev) => ({ ...prev, [u.id]: !isExpanded }))}
                 className="p-0.5 text-zinc-500 hover:text-zinc-900 cursor-pointer"
                 title={isExpanded ? 'Tutup sub-unit' : 'Lihat sub-unit'}
               >
@@ -159,7 +157,7 @@ export default function TaskBuilderModal({ open, units = [], onClose, onCreated 
               </button>
             )}
           </div>
-          {children.length > 0 && (isExpanded || (!allUnits && selectedUnits.includes(u.id))) && (
+          {children.length > 0 && isExpanded && (
             <div className="space-y-1">{renderUnitTree(u.id, depth + 1)}</div>
           )}
         </div>

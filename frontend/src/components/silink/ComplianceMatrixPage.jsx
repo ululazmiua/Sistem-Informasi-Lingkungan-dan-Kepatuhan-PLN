@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
 import { Download, Check, AlertCircle, Calendar, FileText, ExternalLink, X } from 'lucide-react';
 import SilinkLayout from '../SilinkLayout';
 import {
@@ -9,8 +9,9 @@ import {
   updateUnitDocumentsApi,
   verifyComplianceReportApi,
 } from '../../lib/api/silinkApi';
-import { canFillUnit, canVerifyUnit, getYearOptions, sortUnitsHierarchically, UNIT_LEVEL_LABELS, unitOptionPrefix } from '../../lib/format';
-import UnitLabel from '../common/UnitLabel';
+import { canFillUnit, canVerifyUnit, getYearOptions, isUnitWithin, sortUnitsHierarchically, UNIT_LEVEL_LABELS, unitOptionPrefix } from '../../lib/format';
+import { useUnitCollapse } from '../../lib/useUnitCollapse';
+import UnitLabel, { unitRowClass } from '../common/UnitLabel';
 import { exportRowsToExcel } from '../../lib/exportExcel';
 import UnitAssignmentButton from '../common/UnitAssignmentButton';
 import UnitDocumentsModal from '../common/UnitDocumentsModal';
@@ -47,6 +48,13 @@ const DURATION_PERIODS = {
 
 function durationKey(period, doc) {
   return period === 'TAHUNAN' ? doc : `${period}|${doc}`;
+}
+
+/** Waktu upload dalam jam setempat, misalnya "31 Des 2026, 14.05" */
+function formatUploadTime(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export default function ComplianceMatrixPage({
@@ -129,7 +137,8 @@ export default function ComplianceMatrixPage({
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return hierarchicalRows.filter((r) => {
-      if (unitFilter !== 'ALL' && r.unit.id !== unitFilter) return false;
+      // Memilih unit atasan ikut menampilkan semua unit di bawahnya
+      if (unitFilter !== 'ALL' && !isUnitWithin(r.unit.id, unitFilter, allUnits)) return false;
       if (freqFilter !== 'ALL' && r.schedule?.frequency !== freqFilter) return false;
       if (
         q &&
@@ -140,7 +149,14 @@ export default function ComplianceMatrixPage({
       }
       return true;
     });
-  }, [hierarchicalRows, unitFilter, freqFilter, search]);
+  }, [hierarchicalRows, allUnits, unitFilter, freqFilter, search]);
+
+  // Hanya memengaruhi baris tabel; ringkasan dan Export Excel tetap memakai semua unit
+  const unitCollapse = useUnitCollapse(
+    filteredRows.map((r) => r.unit),
+    allUnits,
+    freqFilter !== 'ALL' || Boolean(search.trim())
+  );
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -395,7 +411,10 @@ export default function ComplianceMatrixPage({
 
           <select
             value={unitFilter}
-            onChange={(e) => setUnitFilter(e.target.value)}
+            onChange={(e) => {
+              setUnitFilter(e.target.value);
+              unitCollapse.expandAll();
+            }}
             className="px-3 py-1.5 text-xs bg-white border border-zinc-200 rounded-md"
           >
             <option value="ALL">Semua Unit</option>
@@ -515,7 +534,13 @@ export default function ComplianceMatrixPage({
                   <th className="px-4 py-3 min-w-[200px]">UNIT</th>
                   {showFrequency && <th className="px-3 py-3 uppercase">{frequencyLabel}</th>}
                   {customDocuments ? (
-                    <th className="px-3 py-3 min-w-[420px]">LAPORAN YANG DITUGASKAN</th>
+                    <>
+                      <th className="px-3 py-3 min-w-[170px]">LAPORAN YANG DITUGASKAN</th>
+                      <th className="px-3 py-3">STATUS</th>
+                      <th className="px-3 py-3 whitespace-nowrap">WAKTU UPLOAD</th>
+                      <th className="px-3 py-3">TENGGAT</th>
+                      <th className="px-3 py-3">AKSI</th>
+                    </>
                   ) : columns.map(([col, label]) => (
                     <th key={col} className="px-3 py-3 text-center min-w-[110px]">
                       {label}
@@ -527,76 +552,102 @@ export default function ComplianceMatrixPage({
               <tbody className="divide-y divide-zinc-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={columns.length + 3} className="px-4 py-10 text-center font-mono text-xs text-zinc-500">
+                    <td colSpan={customDocuments ? 7 : columns.length + 3} className="px-4 py-10 text-center font-mono text-xs text-zinc-500">
                       Memuat data pelaporan...
                     </td>
                   </tr>
                 ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={columns.length + 3} className="px-4 py-10 text-center font-mono text-xs text-zinc-500">
+                    <td colSpan={customDocuments ? 7 : columns.length + 3} className="px-4 py-10 text-center font-mono text-xs text-zinc-500">
                       Tidak ada unit yang sesuai filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredRows.map((row) => {
+                  filteredRows.filter((r) => unitCollapse.isVisible(r.unit.id)).map((row) => {
                     const deadlines = row.schedule?.deadlines || {};
-                    const renderReport = (col, dDate) => {
+                    const reportStatus = (rep, isLate) =>
+                      rep ? (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          rep.status === 'DISETUJUI'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : rep.status === 'REVISI'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        • {rep.status === 'DISETUJUI' ? 'Disetujui' : rep.status === 'REVISI' ? 'Revisi' : 'Menunggu'}
+                      </span>
+                    ) : isLate ? (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-50 text-crimson text-[10px] font-semibold">
+                        • Terlambat
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 text-[10px] font-medium">
+                        • Belum diunggah
+                      </span>
+                    );
+                    const reportAction = (rep, isLate, col, dDate) =>
+                      isLate && (!rep || rep.status !== 'REVISI') ? (
+                      <button
+                        type="button"
+                        disabled
+                        className="px-2.5 py-1 rounded bg-zinc-100 text-zinc-400 border border-zinc-200 text-[11px] font-medium cursor-not-allowed"
+                      >
+                        Tenggat lewat
+                      </button>
+                    ) : !rep && !canFillUnit(user, row.unit.id, allUnits) ? null : (
+                      <button
+                        type="button"
+                        onClick={() => openUploadDialog(row, col, dDate, rep)}
+                        className="px-2.5 py-1 rounded bg-[#E6F4F1] hover:bg-[#0F766E] text-[#0F766E] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        {!rep
+                          ? 'Unggah'
+                          : !canFillUnit(user, row.unit.id, allUnits)
+                          ? 'Detail'
+                          : rep.status === 'REVISI'
+                          ? 'Perbaiki'
+                          : 'Detail / Ganti'}
+                      </button>
+                    );
+                    const findReport = (col, dDate) => {
                       const rep = (row.reports || []).find((r) => r.periodKey === col);
-                      const isLate = !rep && todayStr > dDate;
+                      return { rep, isLate: !rep && todayStr > dDate };
+                    };
+                    const renderReport = (col, dDate) => {
+                      const { rep, isLate } = findReport(col, dDate);
                       return (
-                          <div className={customDocuments || (withDuration && row.schedule?.frequency !== 'Tahunan') ? 'flex flex-wrap items-center justify-end gap-2' : 'inline-flex flex-col items-center gap-1'}>
-                            {rep ? (
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  rep.status === 'DISETUJUI'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : rep.status === 'REVISI'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}
-                              >
-                                • {rep.status === 'DISETUJUI' ? 'Disetujui' : rep.status === 'REVISI' ? 'Revisi' : 'Menunggu'}
-                              </span>
-                            ) : isLate ? (
-                              <span className="px-2 py-0.5 rounded-full bg-rose-50 text-crimson text-[10px] font-semibold">
-                                • Terlambat
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 text-[10px] font-medium">
-                                • Belum diunggah
-                              </span>
-                            )}
-                            <span className="font-mono text-[10px] text-zinc-500">{dDate}</span>
-                            {isLate && (!rep || rep.status !== 'REVISI') ? (
-                              <button
-                                type="button"
-                                disabled
-                                className="px-2.5 py-1 rounded bg-zinc-100 text-zinc-400 border border-zinc-200 text-[11px] font-medium cursor-not-allowed"
-                              >
-                                Tenggat lewat
-                              </button>
-                            ) : !rep && !canFillUnit(user, row.unit.id, allUnits) ? null : (
-                              <button
-                                type="button"
-                                onClick={() => openUploadDialog(row, col, dDate, rep)}
-                                className="px-2.5 py-1 rounded bg-[#E6F4F1] hover:bg-[#0F766E] text-[#0F766E] hover:text-white text-[11px] font-semibold transition-colors cursor-pointer"
-                              >
-                                {!rep
-                                  ? 'Unggah'
-                                  : !canFillUnit(user, row.unit.id, allUnits)
-                                  ? 'Detail'
-                                  : rep.status === 'REVISI'
-                                  ? 'Perbaiki'
-                                  : 'Detail / Ganti'}
-                              </button>
-                            )}
-                          </div>
+                        <div className={withDuration && row.schedule?.frequency !== 'Tahunan' ? 'flex flex-wrap items-center justify-end gap-2' : 'inline-flex flex-col items-center gap-1'}>
+                          {reportStatus(rep, isLate)}
+                          <span className="font-mono text-[10px] text-zinc-500">{dDate}</span>
+                          {reportAction(rep, isLate, col, dDate)}
+                        </div>
+                      );
+                    };
+                    // Dokumen Lingkungan: satu baris per laporan, kolom unit dan pengaturan digabung
+                    const docs = customDocuments ? row.documents || [] : [];
+                    const rowSpan = Math.max(docs.length, 1);
+                    const renderDocumentCells = (d) => {
+                      const dDate = deadlines[d.key];
+                      const { rep, isLate } = findReport(d.key, dDate);
+                      return (
+                        <>
+                          <td className="px-3 py-3 font-medium text-zinc-900 break-words">{d.name}</td>
+                          <td className="px-3 py-3 whitespace-nowrap">{reportStatus(rep, isLate)}</td>
+                          <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-zinc-600">
+                            {formatUploadTime(rep?.submittedAt)}
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-zinc-600">{dDate}</td>
+                          <td className="px-3 py-3 whitespace-nowrap">{reportAction(rep, isLate, d.key, dDate)}</td>
+                        </>
                       );
                     };
                     return (
-                      <tr key={row.unit.id} className="hover:bg-zinc-50/70">
-                        <td className="px-4 py-3.5 font-semibold text-zinc-900">
-                          <UnitLabel unit={row.unit} />
+                      <Fragment key={row.unit.id}>
+                      <tr className={unitRowClass(row.unit.level)}>
+                        <td rowSpan={rowSpan} className={`px-4 py-3.5 font-semibold text-zinc-900 ${rowSpan > 1 ? 'align-top' : ''}`}>
+                          <UnitLabel unit={row.unit} collapse={unitCollapse.propsFor(row.unit.id)} />
                         </td>
                         {showFrequency && (
                           <td className="px-3 py-3.5">
@@ -606,16 +657,7 @@ export default function ComplianceMatrixPage({
                           </td>
                         )}
                         {customDocuments ? (
-                          <td className="px-3 py-2">
-                            <div className="divide-y divide-zinc-100">
-                              {(row.documents || []).map((d) => (
-                                <div key={d.key} className="py-1.5 flex items-center justify-between gap-3">
-                                  <span className="min-w-0 break-words font-medium text-zinc-900">{d.name}</span>
-                                  <div className="shrink-0">{renderReport(d.key, deadlines[d.key])}</div>
-                                </div>
-                              ))}
-                            </div>
-                          </td>
+                          docs.length > 0 ? renderDocumentCells(docs[0]) : <td colSpan={5} className="px-3 py-3 text-zinc-500">—</td>
                         ) : withDuration && row.schedule?.frequency !== 'Tahunan' ? columns.map(([doc]) => (
                           <td key={doc} className="px-3 py-2 min-w-[330px]">
                             <div className="divide-y divide-zinc-100">
@@ -636,7 +678,7 @@ export default function ComplianceMatrixPage({
                           );
                         })}
                         {isMaster && (
-                          <td className={`px-3 py-3.5 text-right whitespace-nowrap ${customDocuments ? 'align-top space-x-1.5' : ''}`}>
+                          <td rowSpan={rowSpan} className={`px-3 py-3.5 text-right whitespace-nowrap ${customDocuments ? 'align-top space-x-1.5' : ''}`}>
                             {customDocuments && (
                               <button
                                 type="button"
@@ -656,6 +698,12 @@ export default function ComplianceMatrixPage({
                           </td>
                         )}
                       </tr>
+                      {docs.slice(1).map((d) => (
+                        <tr key={d.key} className={unitRowClass(row.unit.level)}>
+                          {renderDocumentCells(d)}
+                        </tr>
+                      ))}
+                      </Fragment>
                     );
                   })
                 )}

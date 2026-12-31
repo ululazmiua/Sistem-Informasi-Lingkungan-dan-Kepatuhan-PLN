@@ -76,6 +76,14 @@ func (r *UnitRepositoryImpl) Create(ctx context.Context, db *sql.DB, unit domain
 	return unit, err
 }
 
+func (r *UnitRepositoryImpl) Update(ctx context.Context, db *sql.DB, unit domain.Unit) error {
+	_, err := db.ExecContext(ctx,
+		`UPDATE units SET code = ?, name = ?, level = ?, parent_id = ?, location = ? WHERE id = ?`,
+		unit.Code, unit.Name, unit.Level, unit.ParentID, unit.Location, unit.ID,
+	)
+	return err
+}
+
 func (r *UnitRepositoryImpl) Delete(ctx context.Context, db *sql.DB, id string) error {
 	_, err := db.ExecContext(ctx, `DELETE FROM units WHERE id = ?`, id)
 	return err

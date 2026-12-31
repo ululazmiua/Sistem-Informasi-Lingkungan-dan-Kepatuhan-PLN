@@ -231,18 +231,22 @@ export function getYearOptions() {
   return Array.from({ length: last - 2025 + 1 }, (_, i) => 2025 + i);
 }
 
-// Memeriksa apakah unit adalah unit akun sendiri atau berada di bawahnya
-function isWithinUserUnit(user, unitId, units) {
-  if (!user?.unitId) return false;
+// Memeriksa apakah unit sama dengan ancestorId atau berada di bawahnya
+export function isUnitWithin(unitId, ancestorId, units = []) {
   const visited = new Set();
   let current = unitId;
   while (current && !visited.has(current)) {
-    if (current === user.unitId) return true;
+    if (current === ancestorId) return true;
     visited.add(current);
     const id = current;
     current = units.find((u) => u.id === id)?.parentId;
   }
   return false;
+}
+
+// Memeriksa apakah unit adalah unit akun sendiri atau berada di bawahnya
+function isWithinUserUnit(user, unitId, units) {
+  return Boolean(user?.unitId) && isUnitWithin(unitId, user.unitId, units);
 }
 
 // Master boleh memverifikasi semua unit, verifikator hanya unitnya sendiri dan unit di bawahnya

@@ -295,23 +295,23 @@ func (r *SilinkRepository) VerifyTPSChecklist(ctx context.Context, db *sql.DB, i
 
 // ReportStatusEntry adalah data ringkas satu laporan untuk grafik dashboard.
 type ReportStatusEntry struct {
+	UnitID      string
 	Status      string
 	SubmittedAt time.Time
 }
 
 // FindReportStatuses mengambil status seluruh laporan SILINK (matriks kepatuhan, neraca, checklist TPS).
-// Draft tidak dihitung karena belum diajukan. unitID kosong berarti semua unit.
-func (r *SilinkRepository) FindReportStatuses(ctx context.Context, db *sql.DB, unitID string) ([]ReportStatusEntry, error) {
+// Draft tidak dihitung karena belum diajukan.
+func (r *SilinkRepository) FindReportStatuses(ctx context.Context, db *sql.DB) ([]ReportStatusEntry, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT status, submitted_at FROM compliance_reports
-		WHERE (? = '' OR unit_id = ?)
+		SELECT unit_id, status, submitted_at FROM compliance_reports
 		UNION ALL
-		SELECT status, COALESCE(submitted_at, updated_at) FROM neraca_limbah
-		WHERE status <> 'DRAFT' AND (? = '' OR unit_id = ?)
+		SELECT unit_id, status, COALESCE(submitted_at, updated_at) FROM neraca_limbah
+		WHERE status <> 'DRAFT'
 		UNION ALL
-		SELECT status, submitted_at FROM tps_checklists
-		WHERE status <> 'DRAFT' AND (? = '' OR unit_id = ?)
-	`, unitID, unitID, unitID, unitID, unitID, unitID)
+		SELECT unit_id, status, submitted_at FROM tps_checklists
+		WHERE status <> 'DRAFT'
+	`)
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +320,7 @@ func (r *SilinkRepository) FindReportStatuses(ctx context.Context, db *sql.DB, u
 	list := make([]ReportStatusEntry, 0)
 	for rows.Next() {
 		var e ReportStatusEntry
-		if err := rows.Scan(&e.Status, &e.SubmittedAt); err != nil {
+		if err := rows.Scan(&e.UnitID, &e.Status, &e.SubmittedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, e)

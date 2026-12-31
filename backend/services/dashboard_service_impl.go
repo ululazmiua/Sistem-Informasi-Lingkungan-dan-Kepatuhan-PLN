@@ -135,26 +135,49 @@ var indonesianMonthsShort = [...]string{"Jan", "Feb", "Mar", "Apr", "Mei", "Jun"
 var indonesianMonthsFull = [...]string{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
 
 func (s *DashboardServiceImpl) GetChartSeries(ctx context.Context, currentUser *helper.JWTClaims, mode, unitFilter string) ([]response.ChartPointResponse, error) {
-	filter := repository.SubmissionFilter{}
-	if unitFilter != "" && unitFilter != "ALL" {
-		filter.UnitID = unitFilter
-	}
-
-	subs, err := s.SubmissionRepo.FindAll(ctx, s.DB, filter)
+	subs, err := s.SubmissionRepo.FindAll(ctx, s.DB, repository.SubmissionFilter{})
 	if err != nil {
 		return nil, err
 	}
 
 	// Gabungkan semua jenis laporan: laporan lainnya, matriks kepatuhan, neraca, dan checklist TPS
-	entries, err := s.SilinkRepo.FindReportStatuses(ctx, s.DB, filter.UnitID)
+	entries, err := s.SilinkRepo.FindReportStatuses(ctx, s.DB)
 	if err != nil {
 		return nil, err
 	}
 	for _, d := range subs {
 		entries = append(entries, repository.ReportStatusEntry{
+			UnitID:      d.Submission.UnitID,
 			Status:      d.Submission.Status,
 			SubmittedAt: d.Submission.SubmittedAt,
 		})
+	}
+
+	if unitFilter != "" && unitFilter != "ALL" {
+		included := map[string]bool{unitFilter: true}
+		// Filter Master mencakup unit yang dipilih dan semua unit di bawahnya
+		if currentUser.Role == "master" {
+			units, _, err := s.UnitRepo.FindAll(ctx, s.DB)
+			if err != nil {
+				return nil, err
+			}
+			for added := true; added; {
+				added = false
+				for _, u := range units {
+					if u.ParentID != nil && included[*u.ParentID] && !included[u.ID] {
+						included[u.ID] = true
+						added = true
+					}
+				}
+			}
+		}
+		selected := make([]repository.ReportStatusEntry, 0, len(entries))
+		for _, e := range entries {
+			if included[e.UnitID] {
+				selected = append(selected, e)
+			}
+		}
+		entries = selected
 	}
 
 	now := time.Now()

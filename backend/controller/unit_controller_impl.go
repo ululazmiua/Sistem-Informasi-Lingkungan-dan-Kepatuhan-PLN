@@ -45,6 +45,22 @@ func (c *UnitControllerImpl) Create(ctx *fiber.Ctx) error {
 	})
 }
 
+func (c *UnitControllerImpl) Update(ctx *fiber.Ctx) error {
+	var req request.UnitCreateRequest
+	if err := ctx.BodyParser(&req); err != nil {
+		return exception.NewBadRequestError("Format data unit tidak valid")
+	}
+	res, err := c.UnitService.Update(ctx.Context(), ctx.Params("id"), req)
+	if err != nil {
+		return err
+	}
+	return ctx.Status(fiber.StatusOK).JSON(response.WebResponse{
+		Code:   fiber.StatusOK,
+		Status: "OK",
+		Data:   res,
+	})
+}
+
 func (c *UnitControllerImpl) Delete(ctx *fiber.Ctx) error {
 	id := ctx.Params("id")
 	if err := c.UnitService.Delete(ctx.Context(), id); err != nil {

@@ -15,6 +15,7 @@ export default function MasterAccounts({ user, onLogout }) {
   const [unitId, setUnitId] = useState('');
   const [saving, setSaving] = useState(false);
   const [resetTarget, setResetTarget] = useState(null); // akun yang kata sandinya diganti
+  const [editForm, setEditForm] = useState(null); // akun yang sedang diedit
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -80,6 +81,35 @@ export default function MasterAccounts({ user, onLogout }) {
       setResetTarget(null);
     } catch (err) {
       showToast(err.message || 'Gagal mengganti kata sandi.', 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openEdit(account) {
+    setEditForm({
+      id: account.id,
+      title: account.username,
+      username: account.username,
+      role: account.role,
+      unitId: account.unitId || '',
+    });
+  }
+
+  async function handleEdit(e) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateUserApi(editForm.id, {
+        username: editForm.username.trim(),
+        role: editForm.role,
+        unitId: editForm.unitId,
+      });
+      showToast(`Akun ${editForm.username.trim().toLowerCase()} berhasil diperbarui.`);
+      setEditForm(null);
+      loadData();
+    } catch (err) {
+      showToast(err.message || 'Gagal memperbarui akun.', 'err');
     } finally {
       setSaving(false);
     }
@@ -262,6 +292,13 @@ export default function MasterAccounts({ user, onLogout }) {
                       </button>
                       <button
                         type="button"
+                        onClick={() => openEdit(emp)}
+                        className="px-2.5 py-1 border border-line hover:border-borderDark font-mono text-[10px] uppercase cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleDelete(emp.id)}
                         className="px-2.5 py-1 border border-line hover:border-crimson hover:text-crimson font-mono text-[10px] uppercase cursor-pointer"
                       >
@@ -310,6 +347,76 @@ export default function MasterAccounts({ user, onLogout }) {
               <button
                 type="button"
                 onClick={() => setResetTarget(null)}
+                className="px-4 py-2 text-xs border border-line cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 bg-ink hover:bg-zinc-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+              >
+                {saving ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setEditForm(null)} />
+          <form
+            onSubmit={handleEdit}
+            className="relative bg-card border border-borderDark w-full max-w-sm z-10 p-5 space-y-3.5"
+          >
+            <div className="border-b border-line pb-3">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-secondary">EDIT AKUN</div>
+              <h3 className="text-sm font-bold text-ink">{editForm.title}</h3>
+            </div>
+            <label className="block text-[10px] font-bold uppercase text-ink">
+              Username
+              <input
+                type="text"
+                required
+                maxLength={120}
+                autoComplete="off"
+                value={editForm.username}
+                onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
+                className="mt-1 w-full px-2.5 py-2 text-xs font-mono font-normal normal-case bg-paper border border-line focus:border-borderDark focus:bg-white focus:outline-none"
+              />
+            </label>
+            <label className="block text-[10px] font-bold uppercase text-ink">
+              Peran
+              <select
+                value={editForm.role}
+                onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                className="mt-1 w-full px-2.5 py-2 text-xs font-mono font-normal normal-case bg-paper border border-line focus:border-borderDark focus:bg-white focus:outline-none"
+              >
+                <option value="staf">Admin</option>
+                <option value="verifikator">Verifikator</option>
+              </select>
+            </label>
+            <label className="block text-[10px] font-bold uppercase text-ink">
+              Penempatan Unit
+              <select
+                required
+                value={editForm.unitId}
+                onChange={(e) => setEditForm({ ...editForm, unitId: e.target.value })}
+                className="mt-1 w-full px-2.5 py-2 text-xs font-mono font-normal normal-case bg-paper border border-line focus:border-borderDark focus:bg-white focus:outline-none"
+              >
+                <option value="">-- Pilih unit --</option>
+                {sortUnitsHierarchically(units).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {unitOptionPrefix(u.depth)}{u.code} — {u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditForm(null)}
                 className="px-4 py-2 text-xs border border-line cursor-pointer"
               >
                 Batal

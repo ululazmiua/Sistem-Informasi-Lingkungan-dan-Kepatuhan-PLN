@@ -115,8 +115,8 @@ func (r *UserRepositoryImpl) Update(ctx context.Context, db *sql.DB, user domain
 		active = 1
 	}
 	_, err := db.ExecContext(ctx,
-		`UPDATE users SET name = ?, role = ?, unit_id = ?, active = ? WHERE id = ?`,
-		user.Name, user.Role, user.UnitID, active, user.ID,
+		`UPDATE users SET name = ?, username = ?, role = ?, unit_id = ?, active = ? WHERE id = ?`,
+		user.Name, user.Username, user.Role, user.UnitID, active, user.ID,
 	)
 	return err
 }

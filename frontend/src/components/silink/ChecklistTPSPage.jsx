@@ -4,7 +4,8 @@ import SilinkLayout from '../SilinkLayout';
 import { getUnitsApi } from '../../lib/api/unitApi';
 import { getTPSChecklistApi, saveTPSChecklistApi, verifyTPSChecklistApi, getReportAssignmentApi, updateReportAssignmentApi, getComplianceMatrixApi } from '../../lib/api/silinkApi';
 import { canFillUnit, canVerifyUnit, getYearOptions, isUnitAssigned, sortUnitsHierarchically, unitOptionPrefix } from '../../lib/format';
-import UnitLabel from '../common/UnitLabel';
+import { useUnitCollapse } from '../../lib/useUnitCollapse';
+import UnitLabel, { unitRowClass } from '../common/UnitLabel';
 import { exportSheetsToExcel } from '../../lib/exportExcel';
 import { useToast } from '../../lib/alert';
 import UnitAssignmentButton from '../common/UnitAssignmentButton';
@@ -158,7 +159,7 @@ export default function ChecklistTPSPage({ user, onLogout }) {
       KETENTUAN: it.ketentuan,
       YA: it.answer === 'YA' ? '√' : '',
       TIDAK: it.answer === 'TIDAK' ? '√' : '',
-      KETERANGAN: it.keterangan || '',
+      ...(showFindings ? { KETERANGAN: it.keterangan || '' } : {}),
       'NOTE EVIDEN': it.noteEviden || '',
       'FOTO EVIDEN': it.photoUrl ? { text: it.photoName || 'Lihat foto', hyperlink: it.photoUrl } : '-',
     }));
@@ -183,16 +184,21 @@ export default function ChecklistTPSPage({ user, onLogout }) {
     ]).catch((err) => showToast(err.message || 'Gagal membuat file Excel.', 'err'));
   }
 
-  // Penilaian YA/TIDAK hanya oleh Master atau verifikator unit terkait dan unit di atasnya, saat checklist menunggu verifikasi
+  // Verifikasi oleh Master atau verifikator unit terkait dan unit di atasnya, saat checklist menunggu verifikasi
   const canAssess = canVerifyUnit(user, unitId, units) && checklist?.status === 'MENUNGGU';
-  // Master boleh mengisi YA/TIDAK kapan saja untuk semua unit yang ditugaskan
-  const canRate = canAssess || (user?.role === 'master' && canEdit);
+  // YA/TIDAK diisi oleh akun yang berhak mengisi unit ini, dan bisa dikoreksi saat verifikasi
+  const canRate = canAssess || canEdit;
+
+  // Catatan temuan diisi Master/Verifikator. Admin hanya melihatnya saat checklist perlu direvisi
+  const isAdmin = user?.role === 'staf';
+  const showFindings = !isAdmin || ['REVISI', 'DRAFT'].includes(checklist?.status);
 
   // Urutkan status upload mengikuti hirarki unit
   const statusRows = sortUnitsHierarchically(unitStatuses.map((r) => r.unit)).map((unit) => ({
     ...unitStatuses.find((r) => r.unit.id === unit.id),
     unit,
   }));
+  const unitCollapse = useUnitCollapse(statusRows.map((r) => r.unit), units);
 
   const yaCount = items.filter((i) => i.answer === 'YA').length;
   const tidakCount = items.filter((i) => i.answer === 'TIDAK').length;
@@ -298,9 +304,9 @@ export default function ChecklistTPSPage({ user, onLogout }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200">
-              {statusRows.map((row) => (
-                <tr key={row.unit.id}>
-                  <td className="px-4 py-2.5"><UnitLabel unit={row.unit} /></td>
+              {statusRows.filter((r) => unitCollapse.isVisible(r.unit.id)).map((row) => (
+                <tr key={row.unit.id} className={unitRowClass(row.unit.level)}>
+                  <td className="px-4 py-2.5"><UnitLabel unit={row.unit} collapse={unitCollapse.propsFor(row.unit.id)} /></td>
                   {SEMESTERS.map((s) => {
                     const report = (row.reports || []).find((r) => r.periodKey === s.key);
                     const [label, color] = STATUS_BADGES[report?.status] || ['Belum diunggah', 'bg-zinc-100 text-zinc-600'];
@@ -415,7 +421,7 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                   <th className="px-3 py-2.5 w-10">NO</th>
                   <th className="px-3 py-2.5 min-w-[260px]">KETENTUAN</th>
                   <th className="px-3 py-2.5 text-center w-28">PENILAIAN</th>
-                  <th className="px-3 py-2.5 min-w-[180px]">KETERANGAN &amp; NOTE EVIDEN</th>
+                  <th className="px-3 py-2.5 min-w-[180px]">{isAdmin ? (checklist?.status === 'REVISI' ? 'CATATAN TEMUAN & NOTE EVIDEN' : 'NOTE EVIDEN') : 'KETERANGAN & NOTE EVIDEN'}</th>
                   <th className="px-3 py-2.5 min-w-[210px]">FOTO EVIDEN</th>
                 </tr>
               </thead>
@@ -454,14 +460,23 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                       {!it.answer && <div className="mt-1 text-[10px] text-zinc-400">Belum dinilai</div>}
                     </td>
                     <td className="px-3 py-2.5 space-y-1">
-                      <input
-                        type="text"
-                        disabled={!canEdit && !canAssess}
-                        value={it.keterangan || ''}
-                        onChange={(e) => updateItem(it.no, 'keterangan', e.target.value)}
-                        placeholder="Catatan temuan..."
-                        className="w-full px-2.5 py-1.5 text-xs bg-zinc-50 border border-zinc-200 rounded"
-                      />
+                      {!isAdmin ? (
+                        <input
+                          type="text"
+                          disabled={!canEdit && !canAssess}
+                          value={it.keterangan || ''}
+                          onChange={(e) => updateItem(it.no, 'keterangan', e.target.value)}
+                          placeholder="Catatan temuan..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-zinc-50 border border-zinc-200 rounded"
+                        />
+                      ) : (
+                        showFindings &&
+                        it.keterangan && (
+                          <div className="px-2.5 py-1.5 bg-rose-50 border border-rose-200 rounded text-rose-900 break-words">
+                            <span className="font-semibold">Catatan temuan:</span> {it.keterangan}
+                          </div>
+                        )
+                      )}
                       <div className="text-[10px] text-zinc-400 italic">Eviden: {it.noteEviden}</div>
                     </td>
                     <td className="px-3 py-2.5 space-y-1.5">

@@ -8,7 +8,7 @@ import InspectDrawer from '../common/InspectDrawer';
 import { getTasksApi, deleteTaskApi, updateTaskUnitsApi } from '../../lib/api/taskApi';
 import { getUnitsApi } from '../../lib/api/unitApi';
 import { getSubmissionsApi } from '../../lib/api/submissionApi';
-import { canFillUnit, formatTaskDeadline, getFieldTypeLabel, getYearOptions, isTaskDeadlinePassed, isUnitAssigned, sortUnitsHierarchically, unitOptionPrefix } from '../../lib/format';
+import { canFillUnit, formatTaskDeadline, getFieldTypeLabel, getYearOptions, isTaskDeadlinePassed, isUnitAssigned, isUnitWithin, sortUnitsHierarchically, unitOptionPrefix } from '../../lib/format';
 import UnitLabel from '../common/UnitLabel';
 import { exportRowsToExcel } from '../../lib/exportExcel';
 import { useToast } from '../../lib/alert';
@@ -30,7 +30,7 @@ export default function OtherCompliancePage({ user, onLogout }) {
       const [tasksData, unitsData, subsData] = await Promise.all([
         getTasksApi(),
         getUnitsApi(),
-        getSubmissionsApi(unitFilter === 'ALL' ? {} : { unitId: unitFilter }),
+        getSubmissionsApi(),
       ]);
       setTasks(tasksData || []);
       setUnits(sortUnitsHierarchically(unitsData || []));
@@ -38,7 +38,7 @@ export default function OtherCompliancePage({ user, onLogout }) {
     } catch (err) {
       showToast(err.message || 'Gagal memuat laporan kepatuhan lainnya.', 'err');
     }
-  }, [unitFilter, showToast]);
+  }, [showToast]);
 
   useEffect(() => {
     loadData();
@@ -54,7 +54,12 @@ export default function OtherCompliancePage({ user, onLogout }) {
     }
   }
 
-  const yearSubmissions = submissions.filter((s) => String(s.submittedAt || '').startsWith(String(year)));
+  // Memilih unit atasan ikut menampilkan laporan semua unit di bawahnya
+  const yearSubmissions = submissions.filter(
+    (s) =>
+      String(s.submittedAt || '').startsWith(String(year)) &&
+      (unitFilter === 'ALL' || isUnitWithin(s.unitId, unitFilter, units))
+  );
 
   function handleExportExcel() {
     const formatValue = (value) => {

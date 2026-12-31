@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Building2, X } from 'lucide-react';
 import { isUnitAssigned, sortUnitsHierarchically } from '../../lib/format';
-import UnitLabel from './UnitLabel';
+import { useUnitCollapse } from '../../lib/useUnitCollapse';
+import UnitLabel, { unitRowClass } from './UnitLabel';
 import { useToast } from '../../lib/alert';
 
 /**
@@ -16,8 +17,11 @@ export default function UnitAssignmentButton({ reportName, units = [], targetUni
 
   const sortedUnits = sortUnitsHierarchically(units);
   const query = search.trim().toLowerCase();
-  const visibleUnits = sortedUnits.filter(
-    (u) => !query || u.name.toLowerCase().includes(query) || (u.code || '').toLowerCase().includes(query)
+  const unitCollapse = useUnitCollapse(sortedUnits, units, Boolean(query));
+  const visibleUnits = sortedUnits.filter((u) =>
+    query
+      ? u.name.toLowerCase().includes(query) || (u.code || '').toLowerCase().includes(query)
+      : unitCollapse.isVisible(u.id)
   );
   const allSelected = Boolean(selected) && units.length > 0 && selected.length === units.length;
 
@@ -99,7 +103,7 @@ export default function UnitAssignmentButton({ reportName, units = [], targetUni
                 {visibleUnits.map((u) => (
                   <label
                     key={u.id}
-                    className="flex items-center gap-2 px-3 py-2 text-xs cursor-pointer hover:bg-zinc-50"
+                    className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer ${unitRowClass(u.level)}`}
                   >
                     <input
                       type="checkbox"
@@ -107,7 +111,7 @@ export default function UnitAssignmentButton({ reportName, units = [], targetUni
                       onChange={() => toggle(u.id)}
                       className="accent-[#0F766E] w-3.5 h-3.5 shrink-0"
                     />
-                    <UnitLabel unit={u} />
+                    <UnitLabel unit={u} collapse={unitCollapse.propsFor(u.id)} />
                   </label>
                 ))}
               </div>

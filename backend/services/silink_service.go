@@ -914,7 +914,7 @@ func DefaultTPSChecklistItems() []domain.TPSChecklistItem {
 		items = append(items, domain.TPSChecklistItem{
 			No:         q.No,
 			Ketentuan:  q.Ketentuan,
-			Answer:     "", // diisi oleh verifikator
+			Answer:     "", // diisi oleh unit, diperiksa verifikator
 			Keterangan: "",
 			NoteEviden: q.NoteEviden,
 		})
@@ -922,7 +922,18 @@ func DefaultTPSChecklistItems() []domain.TPSChecklistItem {
 	return items
 }
 
-func (s *SilinkService) GetTPSChecklist(ctx context.Context, unitID string, year, semester int) (domain.TPSChecklist, error) {
+// hideFindingNotes menyembunyikan catatan temuan verifikator dari Admin, kecuali saat checklist perlu direvisi.
+// DRAFT ikut ditampilkan supaya catatan tidak hilang ketika Admin menyimpan perbaikan sementara.
+func hideFindingNotes(currentUser *helper.JWTClaims, c *domain.TPSChecklist) {
+	if currentUser.Role != "staf" || c.Status == "REVISI" || c.Status == "DRAFT" {
+		return
+	}
+	for i := range c.Items {
+		c.Items[i].Keterangan = ""
+	}
+}
+
+func (s *SilinkService) GetTPSChecklist(ctx context.Context, currentUser *helper.JWTClaims, unitID string, year, semester int) (domain.TPSChecklist, error) {
 	if unitID == "" || year <= 0 || semester < 1 || semester > 2 {
 		return domain.TPSChecklist{}, exception.NewBadRequestError("Unit, tahun, dan semester wajib valid")
 	}
@@ -944,6 +955,7 @@ func (s *SilinkService) GetTPSChecklist(ctx context.Context, unitID string, year
 		}
 		return domain.TPSChecklist{}, err
 	}
+	hideFindingNotes(currentUser, &c)
 	return c, nil
 }
 
@@ -973,21 +985,23 @@ func (s *SilinkService) SaveTPSChecklist(
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.TPSChecklist{}, err
 	}
-	answers := make(map[int]string)
+	findings := make(map[int]string)
 	if err == nil {
 		c.Month = existing.Month
 		for _, it := range existing.Items {
-			answers[it.No] = it.Answer
+			findings[it.No] = it.Keterangan
 		}
 	}
 
 	for idx := range c.Items {
 		no := c.Items[idx].No
-		// Master boleh langsung menilai YA/TIDAK, akun lain hanya lewat verifikasi
-		if currentUser.Role != "master" {
-			c.Items[idx].Answer = answers[no]
-		} else if a := c.Items[idx].Answer; a != "YA" && a != "TIDAK" {
+		// YA/TIDAK boleh diisi semua akun yang berhak mengisi unit ini, lalu diperiksa verifikator
+		if a := c.Items[idx].Answer; a != "YA" && a != "TIDAK" {
 			c.Items[idx].Answer = ""
+		}
+		// Catatan temuan hanya ditulis Master/Verifikator, kiriman Admin tidak mengubahnya
+		if currentUser.Role == "staf" {
+			c.Items[idx].Keterangan = findings[no]
 		}
 		if fh, ok := photos[no]; ok && fh != nil {
 			upRes, err := s.uploadFile(ctx, fmt.Sprintf("tps/%s/%d-%02d/item-%d", c.UnitID, c.Year, c.Month, no), fh)
@@ -1007,7 +1021,12 @@ func (s *SilinkService) SaveTPSChecklist(
 	if err := s.Repo.UpsertTPSChecklist(ctx, s.DB, c); err != nil {
 		return domain.TPSChecklist{}, err
 	}
-	return s.Repo.FindTPSChecklist(ctx, s.DB, c.UnitID, c.Year, semester)
+	saved, err := s.Repo.FindTPSChecklist(ctx, s.DB, c.UnitID, c.Year, semester)
+	if err != nil {
+		return domain.TPSChecklist{}, err
+	}
+	hideFindingNotes(currentUser, &saved)
+	return saved, nil
 }
 
 func (s *SilinkService) VerifyTPSChecklist(ctx context.Context, currentUser *helper.JWTClaims, id string, req request.VerifyDecisionRequest) error {
