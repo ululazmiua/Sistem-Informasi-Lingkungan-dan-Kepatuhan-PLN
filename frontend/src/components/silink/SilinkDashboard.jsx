@@ -4,6 +4,7 @@ import { Download, ArrowRight } from 'lucide-react';
 import SilinkLayout from '../SilinkLayout';
 import AnalyticsCharts from '../common/AnalyticsCharts';
 import { ChecklistSection, MatrixSection, NeracaSection } from './DashboardSections';
+import MissingReportsSection from './MissingReportsSection';
 import { getUnitsApi } from '../../lib/api/unitApi';
 import { getComplianceMatrixApi } from '../../lib/api/silinkApi';
 import { getTasksApi } from '../../lib/api/taskApi';
@@ -68,7 +69,7 @@ export default function SilinkDashboard({ user, onLogout }) {
   const [units, setUnits] = useState([]);
   const [assignedUnits, setAssignedUnits] = useState([]); // unit dengan minimal satu tugas laporan
   const [statsByCategory, setStatsByCategory] = useState([]);
-  const [matrixData, setMatrixData] = useState({ year: null, rows: {} }); // matriks per kategori untuk dashboard tiap menu
+  const [matrixData, setMatrixData] = useState({ year: null, rows: {}, tasks: [], submissions: [] }); // matriks per kategori untuk dashboard tiap menu
 
   const monitoredUnits = sortUnitsHierarchically(assignedUnits);
   const unitCollapse = useUnitCollapse(monitoredUnits, units);
@@ -82,7 +83,12 @@ export default function SilinkDashboard({ user, onLogout }) {
         ...CATEGORIES.map((c) => getComplianceMatrixApi(c.key, year)),
       ]);
       setUnits(unitsData || []);
-      setMatrixData({ year, rows: Object.fromEntries(CATEGORIES.map((c, i) => [c.key, matrices[i] || []])) });
+      setMatrixData({
+        year,
+        rows: Object.fromEntries(CATEGORIES.map((c, i) => [c.key, matrices[i] || []])),
+        tasks: tasksData || [],
+        submissions: subsData || [],
+      });
       setAssignedUnits(
         (unitsData || []).filter(
           (u) =>
@@ -279,6 +285,18 @@ export default function SilinkDashboard({ user, onLogout }) {
             })}
           </div>
         </div>
+
+        {/* Unit mana saja yang laporannya masih kurang */}
+        {matrixData.year !== null && (
+          <MissingReportsSection
+            categories={CATEGORIES}
+            matrixRows={matrixData.rows}
+            tasks={matrixData.tasks}
+            submissions={matrixData.submissions}
+            units={units}
+            year={matrixData.year}
+          />
+        )}
 
         {/* Dashboard tiap menu, lengkap dengan filter dan pencariannya */}
         {matrixData.year !== null &&
