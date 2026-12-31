@@ -186,11 +186,11 @@ export default function ChecklistTPSPage({ user, onLogout }) {
 
   // Verifikasi oleh Master atau verifikator unit terkait dan unit di atasnya, saat checklist menunggu verifikasi
   const canAssess = canVerifyUnit(user, unitId, units) && checklist?.status === 'MENUNGGU';
-  // YA/TIDAK diisi oleh akun yang berhak mengisi unit ini, dan bisa dikoreksi saat verifikasi
-  const canRate = canAssess || canEdit;
+  // Admin hanya mengunggah foto. Penilaian YA/TIDAK dan data checklist diisi Master/Verifikator
+  const isAdmin = user?.role === 'staf';
+  const canRate = !isAdmin && (canAssess || canEdit);
 
   // Catatan temuan diisi Master/Verifikator. Admin hanya melihatnya saat checklist perlu direvisi
-  const isAdmin = user?.role === 'staf';
   const showFindings = !isAdmin || ['REVISI', 'DRAFT'].includes(checklist?.status);
 
   // Urutkan status upload mengikuti hirarki unit
@@ -342,6 +342,12 @@ export default function ChecklistTPSPage({ user, onLogout }) {
           </div>
         )}
 
+        {isAdmin && canEdit && (
+          <div className="bg-sky-50 border border-sky-200 rounded-lg px-4 py-3 text-xs text-sky-900">
+            Unggah foto eviden untuk setiap ketentuan, lalu ajukan checklist. Penilaian YA/TIDAK diisi oleh Verifikator atau Master.
+          </div>
+        )}
+
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white border border-zinc-200 rounded-lg p-4">
             <div className="text-xs text-zinc-500">Total Ketentuan</div>
@@ -372,7 +378,8 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                 type="text"
                 value={checklist.sector || ''}
                 onChange={(e) => setChecklist((p) => ({ ...p, sector: e.target.value }))}
-                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded"
+                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded disabled:text-zinc-500 disabled:cursor-not-allowed"
+                disabled={isAdmin}
               />
             </div>
             <div>
@@ -381,7 +388,8 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                 type="text"
                 value={checklist.location || ''}
                 onChange={(e) => setChecklist((p) => ({ ...p, location: e.target.value }))}
-                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded"
+                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded disabled:text-zinc-500 disabled:cursor-not-allowed"
+                disabled={isAdmin}
               />
             </div>
             <div>
@@ -391,7 +399,8 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                 value={checklist.assessorTeam || ''}
                 onChange={(e) => setChecklist((p) => ({ ...p, assessorTeam: e.target.value }))}
                 placeholder="Nama tim / petugas K3L"
-                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded"
+                className="w-full px-3 py-1.5 bg-zinc-50 border border-zinc-200 rounded disabled:text-zinc-500 disabled:cursor-not-allowed"
+                disabled={isAdmin}
               />
             </div>
             <div>
@@ -402,7 +411,8 @@ export default function ChecklistTPSPage({ user, onLogout }) {
                 type="date"
                 value={checklist.assessmentDate || ''}
                 onChange={(e) => setChecklist((p) => ({ ...p, assessmentDate: e.target.value }))}
-                className="w-full px-3 py-1.5 font-mono bg-zinc-50 border border-zinc-200 rounded"
+                className="w-full px-3 py-1.5 font-mono bg-zinc-50 border border-zinc-200 rounded disabled:text-zinc-500 disabled:cursor-not-allowed"
+                disabled={isAdmin}
               />
             </div>
           </div>

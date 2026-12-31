@@ -914,7 +914,7 @@ func DefaultTPSChecklistItems() []domain.TPSChecklistItem {
 		items = append(items, domain.TPSChecklistItem{
 			No:         q.No,
 			Ketentuan:  q.Ketentuan,
-			Answer:     "", // diisi oleh unit, diperiksa verifikator
+			Answer:     "", // dinilai oleh Master/Verifikator
 			Keterangan: "",
 			NoteEviden: q.NoteEviden,
 		})
@@ -975,9 +975,6 @@ func (s *SilinkService) SaveTPSChecklist(
 	if err := s.ensureAssigned(ctx, "checklist_tps", c.UnitID); err != nil {
 		return domain.TPSChecklist{}, err
 	}
-	if c.AssessmentDate == "" {
-		c.AssessmentDate = time.Now().Format("2006-01-02")
-	}
 
 	// Satu checklist per semester: lanjutkan data semester ini bila sudah ada
 	c.Month = semester * 6
@@ -985,23 +982,42 @@ func (s *SilinkService) SaveTPSChecklist(
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return domain.TPSChecklist{}, err
 	}
-	findings := make(map[int]string)
-	if err == nil {
+	found := err == nil
+	if found {
 		c.Month = existing.Month
-		for _, it := range existing.Items {
-			findings[it.No] = it.Keterangan
+	}
+
+	// Admin hanya mengunggah foto: penilaian, catatan temuan, dan data checklist diambil dari data tersimpan
+	if currentUser.Role == "staf" {
+		if found {
+			c.Sector = existing.Sector
+			c.Location = existing.Location
+			c.AssessorTeam = existing.AssessorTeam
+			c.AssessmentDate = existing.AssessmentDate
+			c.Items = existing.Items
+		} else {
+			unit, err := s.UnitRepo.FindByID(ctx, s.DB, c.UnitID)
+			if err != nil {
+				return domain.TPSChecklist{}, err
+			}
+			c.Sector = "Ketenagalistrikan (PT PLN)"
+			c.Location = unit.Location
+			c.AssessorTeam = ""
+			c.AssessmentDate = ""
+			c.Items = nil
 		}
+		if len(c.Items) == 0 {
+			c.Items = DefaultTPSChecklistItems()
+		}
+	}
+	if c.AssessmentDate == "" {
+		c.AssessmentDate = time.Now().Format("2006-01-02")
 	}
 
 	for idx := range c.Items {
 		no := c.Items[idx].No
-		// YA/TIDAK boleh diisi semua akun yang berhak mengisi unit ini, lalu diperiksa verifikator
 		if a := c.Items[idx].Answer; a != "YA" && a != "TIDAK" {
 			c.Items[idx].Answer = ""
-		}
-		// Catatan temuan hanya ditulis Master/Verifikator, kiriman Admin tidak mengubahnya
-		if currentUser.Role == "staf" {
-			c.Items[idx].Keterangan = findings[no]
 		}
 		if fh, ok := photos[no]; ok && fh != nil {
 			upRes, err := s.uploadFile(ctx, fmt.Sprintf("tps/%s/%d-%02d/item-%d", c.UnitID, c.Year, c.Month, no), fh)
