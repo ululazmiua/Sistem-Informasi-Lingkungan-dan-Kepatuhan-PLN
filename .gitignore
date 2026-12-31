@@ -1,0 +1,41 @@
+# Rahasia dan pengaturan lokal (jangan pernah di-commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Frontend
+node_modules/
+frontend/dist/
+.vite/
+npm-debug.log*
+
+# Backend (hasil build Go)
+/backend/server
+*.exe
+*.exe~
+*.test
+*.out
+
+# Cadangan dan dump database (skema database.sql tetap ikut)
+*.sql
+!/backend/database.sql
+*.sql.gz
+
+# Log dan file sementara
+*.log
+*.tmp
+tmp/
+
+# Editor dan sistem operasi
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Alat bantu lokal
+.railway/
+.claude/settings.local.json

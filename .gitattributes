@@ -1,0 +1,12 @@
+* text=auto
+
+*.sh text eol=lf
+Dockerfile text eol=lf
+nginx.conf text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
